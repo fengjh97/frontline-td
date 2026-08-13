@@ -11,6 +11,7 @@ import { LEVELS } from '../data/levels';
 import { GameGrid, Cell } from '../systems/grid';
 import { loadProfile, clearLevel } from '../state/save';
 import { makeCard, CARD_W, CARD_H } from '../ui/CardView';
+import { BROTHERS, INFANTRY_UNITS, AA_UNITS, ARTY_UNITS } from '../data/brothers';
 
 interface TowerInst {
   card: CardDef;
@@ -20,6 +21,7 @@ interface TowerInst {
   hp: number; maxHp: number;
   dmgMul: number;
   rofMul: number;
+  rangeMul: number;
   cooldown: number;
   trenched: boolean;
   sprite: Phaser.GameObjects.Image;
@@ -65,6 +67,14 @@ export class BattleScene extends Phaser.Scene {
   private hand: (string | null)[] = [];
   private handViews: (Phaser.GameObjects.Container | null)[] = [];
 
+  // 兄弟技能与剧情选择产生的修正
+  private alive = new Set<string>();
+  private strikeDmgMul = 1;
+  private globalDmgMul = 1;
+  private waveSupplyBonus = 0;
+  private skipDraftOnce = false;
+  private bombClock = 0;
+
   private hud!: {
     hqBar: Phaser.GameObjects.Graphics;
     hqText: Phaser.GameObjects.Text;
@@ -96,6 +106,28 @@ export class BattleScene extends Phaser.Scene {
     this.grid = new GameGrid(this.level.mapKey);
     this.hqHp = this.level.hqHp;
     this.supply = this.level.startSupply;
+
+    // ── 兄弟技能 + 剧情选择 ──
+    const profile = loadProfile();
+    this.alive = new Set(Object.keys(BROTHERS).filter((id) => !profile.brothersDead.includes(id)));
+    this.strikeDmgMul = this.alive.has('davyd') ? 1.15 : 1;
+    this.globalDmgMul = 1;
+    this.waveSupplyBonus = this.alive.has('lukas') ? 6 : 0;
+    this.skipDraftOnce = false;
+    this.bombClock = 0;
+    const ch = profile.choices;
+    if (this.level.id === 'c06') {
+      if (ch.izyum === 'a') this.supply += 40;
+      if (ch.izyum === 'b') this.skipDraftOnce = true;
+    }
+    if (this.level.id === 'c07' && ch.izyum === 'a') this.hqHp -= 20;
+    if (this.level.id === 'c15') {
+      if (ch.bakhmut === 'a') { this.globalDmgMul = 1.25; this.supply -= 30; }
+    }
+    if (this.level.id === 'c16' && ch.robotyne === 'a') {
+      this.level = { ...this.level, waves: this.level.waves.slice(0, -1) };
+      this.supply -= 25;
+    }
 
     const map = this.add.image(0, 0, `map_${this.level.mapKey}`).setOrigin(0, 0);
     map.setDisplaySize(GAME_W, FIELD_H);
@@ -134,7 +166,10 @@ export class BattleScene extends Phaser.Scene {
 
     this.buildHud();
     this.buildHand();
-    this.showBrief();
+    this.buildBrotherChips();
+    this.phase = 'prep';
+    this.showStartButton();
+    this.toast('部署阶段：布置防线，准备就绪后开战', 2600);
 
     // debug hook for automated tests
     (window as unknown as Record<string, unknown>).__battle = {
@@ -216,6 +251,23 @@ export class BattleScene extends Phaser.Scene {
     this.tweens.add({ targets: this.hud.msg, alpha: 0, delay: ms, duration: 400 });
   }
 
+  /** 班组头像条：显示在世兄弟，点按查看技能 */
+  private buildBrotherChips(): void {
+    const ids = Object.keys(BROTHERS).filter((id) => this.alive.has(id));
+    ids.forEach((id, i) => {
+      const x = 30 + i * 52; const y = 100;
+      const b = BROTHERS[id];
+      if (this.textures.exists(`p_${id}`)) {
+        const img = this.add.image(x, y, `p_${id}`).setDisplaySize(44, 44).setDepth(1004);
+        const g = this.add.graphics().setDepth(1005);
+        g.lineStyle(2, 0x4a5238, 1);
+        g.strokeRect(x - 22, y - 22, 44, 44);
+        img.setInteractive();
+        img.on('pointerdown', () => this.toast(`${b.name} · ${b.skillName}：${b.skillDesc}`, 2200));
+      }
+    });
+  }
+
   // ────────────────────────────────── briefing / phases ──
   private showBrief(): void {
     const c = this.add.container(0, 0).setDepth(1200);
@@ -281,8 +333,35 @@ export class BattleScene extends Phaser.Scene {
       }
     }
     this.pendingSpawns.sort((a, b) => a.at - b.at);
-    this.toast(`第 ${this.waveIdx + 1} 波来袭！`);
+    if (this.waveSupplyBonus > 0) {
+      this.supply = Math.min(SUPPLY_MAX, this.supply + this.waveSupplyBonus);
+      this.floatText(GAME_W - 180, 130, `侦察 +${this.waveSupplyBonus}`, '#e8c161');
+    }
+    this.waveBanner(this.waveIdx + 1);
     this.refreshHud();
+  }
+
+  /** 波次横幅：红色危险条纹扫入 */
+  private waveBanner(n: number): void {
+    const c = this.add.container(-GAME_W, 200).setDepth(1150);
+    const g = this.add.graphics();
+    g.fillStyle(0x38160f, 0.92);
+    g.fillRect(-260, -40, 520, 80);
+    hazardStripes(g, -260, -46, 520, 6, 0.9);
+    hazardStripes(g, -260, 40, 520, 6, 0.9);
+    const t = this.add.text(0, 0, `第 ${n} 波 // WAVE ${n}/${this.level.waves.length}`, {
+      fontFamily: FONT_STENCIL, fontSize: '30px', color: '#e8d8c0',
+    }).setOrigin(0.5);
+    c.add([g, t]);
+    c.setX(-GAME_W / 2);
+    this.tweens.chain({
+      targets: c,
+      tweens: [
+        { x: GAME_W / 2, duration: 320, ease: 'Expo.Out' },
+        { x: GAME_W / 2, duration: 900 },
+        { x: GAME_W * 1.5, duration: 300, ease: 'Expo.In', onComplete: () => c.destroy() },
+      ],
+    });
   }
 
   private onWaveCleared(): void {
@@ -290,6 +369,11 @@ export class BattleScene extends Phaser.Scene {
     this.phase = 'break';
     this.supply = Math.min(SUPPLY_MAX, this.supply + 15);
     this.toast('波次肃清 · 补给 +15', 1500);
+    if (this.skipDraftOnce) {
+      this.skipDraftOnce = false;
+      this.time.delayedCall(600, () => this.showStartButton());
+      return;
+    }
     this.time.delayedCall(600, () => this.showDraft());
   }
 
@@ -388,10 +472,24 @@ export class BattleScene extends Phaser.Scene {
     const x = this.handSlotX(slot);
     const y = GAME_H - (GAME_H - FIELD_H) / 2 + 10;
     const view = makeCard(this, card, 1.02);
-    view.setPosition(x, y + 260);
+    // 炉石式发牌：从右侧牌堆飞入，带旋转
+    view.setPosition(GAME_W + 120, y - 40);
+    view.setAngle(18);
     view.setDepth(1100 + slot);
     this.handViews[slot] = view;
-    this.tweens.add({ targets: view, y, duration: 260, ease: 'Back.Out' });
+    this.tweens.add({ targets: view, x, y, angle: 0, duration: 340, delay: slot * 60, ease: 'Cubic.Out' });
+
+    // 拖拽辉光框（金色，平时隐藏）
+    const glow = this.add.graphics();
+    glow.lineStyle(5, 0xffd76a, 0.9);
+    glow.strokeRect(-CARD_W / 2 - 5, -CARD_H / 2 - 5, CARD_W + 10, CARD_H + 10);
+    glow.lineStyle(12, 0xffb830, 0.25);
+    glow.strokeRect(-CARD_W / 2 - 9, -CARD_H / 2 - 9, CARD_W + 18, CARD_H + 18);
+    glow.setAlpha(0);
+    view.addAt(glow, 0);
+    const glowTween = this.tweens.add({
+      targets: glow, alpha: { from: 0.55, to: 1 }, duration: 420, yoyo: true, repeat: -1, paused: true,
+    });
 
     const hit = this.add.rectangle(0, 0, CARD_W, CARD_H, 0xffffff, 0.001).setInteractive({ draggable: true, useHandCursor: true });
     view.add(hit);
@@ -399,6 +497,8 @@ export class BattleScene extends Phaser.Scene {
 
     hit.on('dragstart', () => {
       view.setDepth(1190);
+      glow.setAlpha(0.7);
+      glowTween.resume();
       this.tweens.add({ targets: view, scale: 0.85, duration: 120 });
     });
     hit.on('drag', (p: Phaser.Input.Pointer) => {
@@ -412,10 +512,16 @@ export class BattleScene extends Phaser.Scene {
       if (played) {
         this.hand[slot] = null;
         this.handViews[slot] = null;
-        view.destroy();
+        this.playFx(card, p.worldX, p.worldY);
+        this.tweens.add({
+          targets: view, scale: 0.2, alpha: 0, duration: 180, ease: 'Cubic.In',
+          onComplete: () => view.destroy(),
+        });
         this.discard.push(id);
         this.fillHand();
       } else {
+        glowTween.pause();
+        glow.setAlpha(0);
         view.setDepth(1100 + slot);
         this.tweens.add({ targets: view, x: this.handSlotX(slot), y: GAME_H - (GAME_H - FIELD_H) / 2 + 10, scale: 1.02, duration: 200, ease: 'Cubic.Out' });
       }
@@ -482,9 +588,15 @@ export class BattleScene extends Phaser.Scene {
     return this.towers.find((t) => t.cell.x === x && t.cell.y === y);
   }
 
+  /** 实际费用：塔拉斯在世时工事卡 8 折 */
+  private effCost(card: CardDef): number {
+    if (card.kind === 'engineering' && this.alive.has('taras')) return Math.round(card.cost * 0.8);
+    return card.cost;
+  }
+
   private tryPlay(card: CardDef, wx: number, wy: number): boolean {
     if (this.phase === 'end') return false;
-    if (this.supply < card.cost) { this.toast('补给不足！'); return false; }
+    if (this.supply < this.effCost(card)) { this.toast('补给不足！'); return false; }
     const { x, y } = GameGrid.toCell(wx, wy);
     const cell = this.grid.at(x, y);
     if (!cell) return false;
@@ -507,6 +619,13 @@ export class BattleScene extends Phaser.Scene {
     } else if (card.support === 'ammo') {
       this.supply = Math.min(SUPPLY_MAX, this.supply + 40);
       this.toast('弹药送达：补给 +40', 1400);
+    } else if (card.support === 'medevac') {
+      for (const t of this.towers) {
+        t.hp = Math.min(t.maxHp, t.hp + t.maxHp * 0.5);
+        this.drawTowerHp(t);
+      }
+      this.flashAllTowers();
+      this.toast('后送与抢修完成：全体单位 +50% 生命', 1600);
     } else if (card.eng === 'dragon_teeth') {
       if (!this.grid.isRoad(cell) || cell.type === 'spawn' || cell.type === 'hq' || cell.teeth) return false;
       cell.teeth = true;
@@ -542,7 +661,7 @@ export class BattleScene extends Phaser.Scene {
       return false;
     }
 
-    this.supply -= card.cost;
+    this.supply -= this.effCost(card);
     this.refreshHud();
     return true;
   }
@@ -594,7 +713,10 @@ export class BattleScene extends Phaser.Scene {
     const hpBar = this.add.graphics().setDepth(800);
     const t: TowerInst = {
       card, def, cell, x: px, y: py,
-      hp: def.hp, maxHp: def.hp, dmgMul: 1, rofMul: 1,
+      hp: def.hp, maxHp: def.hp,
+      dmgMul: this.globalDmgMul * (this.alive.has('sashko') && INFANTRY_UNITS.includes(card.id) ? 1.15 : 1),
+      rofMul: this.alive.has('polkovnyk') && ARTY_UNITS.includes(card.id) ? 1.12 : 1,
+      rangeMul: this.alive.has('pawel') && AA_UNITS.includes(card.id) ? 1.15 : 1,
       cooldown: 0.3, trenched: false, sprite, hpBar,
     };
     cell.tower = true;
@@ -652,7 +774,7 @@ export class BattleScene extends Phaser.Scene {
 
   // ────────────────────────────────── strikes ──
   private fireStrike(card: CardDef, wx: number, wy: number): void {
-    const s = card.strike!;
+    const s = { ...card.strike!, dmg: card.strike!.dmg * this.strikeDmgMul * this.globalDmgMul };
     for (let i = 0; i < s.hits; i++) {
       const ang = Math.random() * Math.PI * 2;
       const r = s.hits === 1 ? 0 : Math.random() * s.radius * CELL * 0.8;
@@ -768,6 +890,26 @@ export class BattleScene extends Phaser.Scene {
       }
     }
 
+    // 米科拉：战地包扎（单位缓慢自修）
+    if (this.alive.has('mykola')) {
+      for (const t of this.towers) {
+        if (t.hp < t.maxHp) {
+          t.hp = Math.min(t.maxHp, t.hp + t.maxHp * 0.015 * dt);
+          this.drawTowerHp(t);
+        }
+      }
+    }
+
+    // 滑翔炸弹事件
+    const bombs = this.level.bombs;
+    if (bombs && this.phase === 'wave' && this.waveIdx >= bombs.fromWave) {
+      this.bombClock += dt;
+      if (this.bombClock >= bombs.interval) {
+        this.bombClock = 0;
+        this.glideBomb(bombs.dmg);
+      }
+    }
+
     this.updateEnemies(dt);
     this.updateTowers(dt);
 
@@ -777,9 +919,77 @@ export class BattleScene extends Phaser.Scene {
     }
   }
 
+  /** KAB 滑翔炸弹：预警圈 2.5 秒后爆炸，殃及我方单位 */
+  private glideBomb(dmg: number): void {
+    const target = this.towers.length
+      ? this.towers[Math.floor(Math.random() * this.towers.length)]
+      : null;
+    const tx = target ? target.x + (Math.random() - 0.5) * CELL : Math.random() * GAME_W;
+    const ty = target ? target.y + (Math.random() - 0.5) * CELL : Math.random() * FIELD_H;
+    const warn = this.add.graphics().setDepth(905);
+    warn.lineStyle(3, 0xc03a2b, 0.9);
+    warn.strokeCircle(tx, ty, CELL * 0.8);
+    warn.lineStyle(1, 0xc03a2b, 0.6);
+    warn.strokeCircle(tx, ty, CELL * 0.4);
+    this.toast('⚠ 滑翔炸弹来袭！', 1200);
+    this.tweens.add({ targets: warn, alpha: 0.25, duration: 300, yoyo: true, repeat: 3 });
+    this.time.delayedCall(2500, () => {
+      warn.destroy();
+      if (this.phase === 'end') return;
+      this.explosionFx(tx, ty, CELL * 1.1, 0xe07b39);
+      this.cameras.main.shake(220, 0.01);
+      for (const t of [...this.towers]) {
+        if (Phaser.Math.Distance.Between(t.x, t.y, tx, ty) <= CELL * 0.9) {
+          t.hp -= dmg;
+          this.drawTowerHp(t);
+          if (t.hp <= 0) this.destroyTower(t);
+        }
+      }
+    });
+  }
+
   private updateEnemies(dt: number): void {
     for (const e of this.enemies) {
       if (e.dead) continue;
+
+      // 敌方 FPV：直扑最近的我方单位并自爆
+      if (e.def.huntsTowers) {
+        let speed = e.def.speed * CELL;
+        for (const t of this.towers) {
+          if (t.def.jamAura && Phaser.Math.Distance.Between(t.x, t.y, e.x, e.y) <= t.def.jamAura.radius * CELL) {
+            speed *= t.def.jamAura.slowFactor;
+            break;
+          }
+        }
+        let best: TowerInst | null = null; let bd = Infinity;
+        for (const t of this.towers) {
+          const d = Phaser.Math.Distance.Between(t.x, t.y, e.x, e.y);
+          if (d < bd) { bd = d; best = t; }
+        }
+        const hq = GameGrid.toPx(this.grid.hq.x, this.grid.hq.y);
+        const gx = best ? best.x : hq.px;
+        const gy = best ? best.y - 10 : hq.py;
+        const d = Phaser.Math.Distance.Between(e.x, e.y, gx, gy);
+        if (d < 18) {
+          if (best) {
+            best.hp -= 110;
+            this.drawTowerHp(best);
+            this.explosionFx(e.x, e.y, CELL * 0.4, 0xe07b39);
+            if (best.hp <= 0) this.destroyTower(best);
+            e.dead = true; e.sprite.destroy(); e.hpBar.destroy();
+          } else {
+            this.leakEnemy(e);
+          }
+          continue;
+        }
+        e.x += ((gx - e.x) / d) * speed * dt;
+        e.y += ((gy - e.y) / d) * speed * dt;
+        e.sprite.setPosition(e.x, e.y).setDepth(600 + e.y / CELL);
+        e.sprite.setFlipX(gx > e.x);
+        e.progress += speed * dt;
+        this.drawEnemyHp(e);
+        continue;
+      }
 
       // movement
       let speed = e.def.speed * CELL;
@@ -863,7 +1073,7 @@ export class BattleScene extends Phaser.Scene {
         if (t.def.targets === 'ground' && e.def.flying) continue;
         if (t.def.targets === 'air' && !e.def.flying) continue;
         const d = Phaser.Math.Distance.Between(t.x, t.y, e.x, e.y);
-        if (d > t.def.range * CELL) continue;
+        if (d > t.def.range * t.rangeMul * CELL) continue;
         if (t.def.minRange && d < t.def.minRange * CELL) continue;
         if (e.progress > bestProg) { bestProg = e.progress; best = e; }
       }
@@ -901,6 +1111,55 @@ export class BattleScene extends Phaser.Scene {
   }
 
   // ────────────────────────────────── fx ──
+  /** 炉石式出牌特效：金色粒子爆发；高费卡附加全屏金光横幅 */
+  private playFx(card: CardDef, x: number, y: number): void {
+    const p = this.add.particles(x, Math.min(y, FIELD_H), 'fx_spark', {
+      speed: { min: 90, max: 300 },
+      scale: { start: 0.9, end: 0 },
+      lifespan: 550,
+      quantity: 20,
+      tint: [0xffd76a, 0xffa030, 0xfff3cc],
+      blendMode: Phaser.BlendModes.ADD,
+      emitting: false,
+    }).setDepth(1180);
+    p.explode(20);
+    this.time.delayedCall(800, () => p.destroy());
+
+    if (card.cost >= 120) {
+      // 传说级：白闪 + 金色横幅扫过
+      this.cameras.main.flash(160, 255, 224, 150);
+      const banner = this.add.container(-GAME_W, 480).setDepth(1185);
+      const g = this.add.graphics();
+      g.fillGradientStyle(0x2a1e06, 0xb8892a, 0xb8892a, 0x2a1e06, 0.95, 0.95, 0.95, 0.95);
+      g.fillRect(-GAME_W / 2, -52, GAME_W, 104);
+      const t = this.add.text(0, 0, `${card.name} · ${card.nameEn}`, {
+        fontFamily: FONT, fontSize: '38px', color: '#fff6dc', fontStyle: 'bold',
+        stroke: '#4a3608', strokeThickness: 6,
+      }).setOrigin(0.5);
+      banner.add([g, t]);
+      banner.setX(-GAME_W / 2);
+      this.tweens.chain({
+        targets: banner,
+        tweens: [
+          { x: GAME_W / 2, duration: 260, ease: 'Expo.Out' },
+          { x: GAME_W / 2, duration: 620 },
+          { x: GAME_W * 1.5, duration: 260, ease: 'Expo.In', onComplete: () => banner.destroy() },
+        ],
+      });
+      const burst = this.add.particles(x, Math.min(y, FIELD_H), 'fx_spark', {
+        speed: { min: 200, max: 520 },
+        scale: { start: 1.3, end: 0 },
+        lifespan: 800,
+        quantity: 44,
+        tint: [0xffd76a, 0xffffff],
+        blendMode: Phaser.BlendModes.ADD,
+        emitting: false,
+      }).setDepth(1186);
+      burst.explode(44);
+      this.time.delayedCall(1000, () => burst.destroy());
+    }
+  }
+
   private tracerFx(x1: number, y1: number, x2: number, y2: number, color: number): void {
     const g = this.add.graphics().setDepth(901);
     g.lineStyle(2.5, color, 0.9);
@@ -963,30 +1222,15 @@ export class BattleScene extends Phaser.Scene {
     this.phase = 'end';
     const profile = loadProfile();
     const newCards = clearLevel(profile, this.level.id, this.level.unlocksOnClear);
-    const c = this.add.container(0, 0).setDepth(1300);
-    const shade = this.add.rectangle(GAME_W / 2, GAME_H / 2, GAME_W, GAME_H, 0x050704, 0.78).setInteractive();
-    c.add(shade);
-    const eyebrow = this.add.text(GAME_W / 2, 258, `OPERATION COMPLETE // HQ ${Math.ceil(this.hqHp)}/${this.level.hqHp}`, {
-      fontFamily: FONT_STENCIL, fontSize: '17px', color: INK.stencilDim,
-    }).setOrigin(0.5).setLetterSpacing(3);
-    c.add(eyebrow);
-    // 大红章砸下
-    const st = stamp(this, GAME_W / 2, 370, '防线守住', { color: INK.redTxt, angle: -7, slam: true, fontSize: 72 });
-    c.add(st);
-    if (newCards.length) {
-      const t3 = this.add.text(GAME_W / 2, 496, '― 新装备解锁 ―', {
-        fontFamily: FONT, fontSize: '24px', color: INK.amberTxt, fontStyle: 'bold',
-      }).setOrigin(0.5);
-      c.add(t3);
-      newCards.forEach((id, i) => {
-        const v = makeCard(this, CARDS[id], 0.9);
-        v.setPosition(GAME_W / 2 + (i - (newCards.length - 1) / 2) * 160, 640);
-        c.add(v);
-        this.tweens.add({ targets: v, scale: { from: 0, to: 0.9 }, duration: 350, delay: 500 + i * 150, ease: 'Back.Out' });
+    // 战后剧情（含牺牲与终章）交给 StoryScene
+    this.time.delayedCall(700, () => {
+      this.scene.start('Story', {
+        levelId: this.level.id, mode: 'post', newCards, hqLeft: this.hqHp,
       });
-    }
-    const btn = stencilButton(this, GAME_W / 2, 828, 340, 80, '返回战役地图', () => this.scene.start('Menu'), { fontSize: 28 });
-    c.add(btn);
+    });
+    this.add.rectangle(GAME_W / 2, GAME_H / 2, GAME_W, GAME_H, 0x050704, 0.001)
+      .setDepth(1299).setInteractive();
+    this.cameras.main.fadeOut(650, 5, 7, 4);
   }
 
   private defeat(): void {

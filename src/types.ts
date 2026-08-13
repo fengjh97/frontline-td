@@ -42,7 +42,7 @@ export interface CardDef {
   unit?: TowerDef;
   strike?: StrikeDef;
   mines?: { charges: number; dmg: number };
-  support?: 'starlink' | 'ammo';
+  support?: 'starlink' | 'ammo' | 'medevac';
   eng?: 'dragon_teeth' | 'trench' | 'bridge_demo';
 }
 
@@ -57,6 +57,7 @@ export interface EnemyDef {
   hqDmg: number;        // HQ damage on leak
   flying?: boolean;
   drone?: boolean;      // affected by EW jam
+  huntsTowers?: boolean; // kamikaze: dives at nearest tower instead of HQ
   attack?: { dmg: number; rof: number; range: number }; // fires at towers
   scale: number;        // sprite display scale relative to cell
 }
@@ -79,4 +80,6 @@ export interface LevelDef {
   waves: WaveEntry[][];
   unlocksOnClear: string[];
   brief: string;
+  /** 滑翔炸弹事件：从第 fromWave 波(0-based)起每 interval 秒随机轰炸我方一格 */
+  bombs?: { fromWave: number; interval: number; dmg: number };
 }

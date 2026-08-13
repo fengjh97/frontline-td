@@ -1,5 +1,4 @@
-// Smoke test: boots the built game in headless Chrome, walks Menu -> Battle,
-// places towers, clears wave 1, and asserts engine state via window.__battle.
+// Smoke test: Menu -> Story (skip) -> Battle -> place towers -> clear wave 1.
 // Usage: node scripts/smoke.mjs [url]
 import { chromium } from 'playwright';
 import { mkdirSync } from 'fs';
@@ -14,7 +13,7 @@ const errors = [];
 page.on('console', (m) => {
   if (m.type() !== 'error') return;
   const t = m.text();
-  if (t.includes('404') || t.includes('Failed to process file')) return; // assets mid-pipeline
+  if (t.includes('404') || t.includes('Failed to process file')) return;
   errors.push(t);
 });
 page.on('pageerror', (e) => errors.push(String(e)));
@@ -31,17 +30,20 @@ const drag = async (x1, y1, x2, y2) => {
 };
 
 await page.goto(url);
-await page.waitForTimeout(4000);
+await page.evaluate(() => localStorage.clear());
+await page.reload();
+await page.waitForTimeout(4200);
 await page.screenshot({ path: shots + '01_menu.png' });
 
-await page.mouse.click(360, 320);          // level 1
-await page.waitForTimeout(1000);
-await page.mouse.click(360, 770);          // 部署阶段
-await page.waitForTimeout(600);
+await page.mouse.click(360, 370);          // 第1关 霍斯托梅尔
+await page.waitForTimeout(1500);
+await page.screenshot({ path: shots + '02_story.png' });
+await page.mouse.click(660, 34);           // 跳过剧情
+await page.waitForTimeout(1200);
 
-// try to place every hand slot on buildable cells (twice, supply regrows)
+// place hand cards on buildable cells (hostomel: open cells beside the roads)
 const slots = [105, 277, 449, 621];
-const cells = [[200, 200], [360, 360], [120, 760], [280, 840], [440, 440], [200, 360], [440, 760], [360, 200]];
+const cells = [[280, 280], [520, 280], [280, 520], [520, 680], [200, 440], [360, 760], [200, 760], [520, 440]];
 let ci = 0;
 for (let round = 0; round < 2; round++) {
   for (const sx of slots) {
@@ -54,7 +56,7 @@ const prep = await state();
 console.log('after placement:', prep);
 await page.screenshot({ path: shots + '05_placed.png' });
 
-await page.mouse.click(610, 910);          // 开战
+await page.mouse.click(610, 908);          // 开战
 let last = null;
 for (let i = 0; i < 24; i++) {
   await page.waitForTimeout(5000);

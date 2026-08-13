@@ -28,6 +28,10 @@ export class BootScene extends Phaser.Scene {
       this.load.image(`art_${id}`, `${base}art_${id}.jpg`);
     }
     for (const id of Object.keys(ENEMIES)) this.load.image(`e_${id}`, `${base}e_${id}.png`);
+    for (const id of ['misha', 'taras', 'sashko', 'davyd', 'lukas', 'pawel', 'polkovnyk', 'mykola', 'jones']) {
+      this.load.image(`p_${id}`, `${base}p_${id}.jpg`);
+    }
+    for (const id of ['st_farewell', 'st_night', 'st_wheat']) this.load.image(id, `${base}${id}.jpg`);
   }
 
   create(): void {
@@ -80,6 +84,13 @@ export class BootScene extends Phaser.Scene {
       g.fillGradientStyle(0x39442e, 0x39442e, 0x1c2216, 0x1c2216, 1);
       g.fillRect(0, 0, 256, 192);
       g.generateTexture(tex, 256, 192);
+    }
+    // particle spark for card-play FX
+    if (!this.textures.exists('fx_spark')) {
+      g.clear();
+      g.fillStyle(0xffffff, 1);
+      g.fillCircle(5, 5, 4);
+      g.generateTexture('fx_spark', 10, 10);
     }
     g.destroy();
   }

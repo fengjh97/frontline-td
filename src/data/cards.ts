@@ -80,6 +80,22 @@ export const CARDS: Record<string, CardDef> = {
     desc: 'TM-62 反坦克雷×3。压发引信只对车辆起爆，步兵不触发。',
     mines: { charges: 3, dmg: 220 },
   },
+  storm_shadow: {
+    id: 'storm_shadow', name: '风暴阴影', nameEn: 'Storm Shadow', kind: 'tactic', cost: 120,
+    desc: '掠地巡航导弹，钻地战斗部。点名带走一个最硬的目标。',
+    strike: { dmg: 650, radius: 0.5, dmgType: 'at', hits: 1 },
+  },
+  f16: {
+    id: 'f16', name: 'F-16 空袭', nameEn: 'F-16 Strike', kind: 'tactic', cost: 140,
+    desc: '等了两年半的翅膀。JDAM 覆盖一大片战场。',
+    strike: { dmg: 260, radius: 2.4, dmgType: 'he', hits: 4 },
+  },
+
+  patriot: {
+    id: 'patriot', name: '爱国者防空连', nameEn: 'Patriot Battery', kind: 'unit', cost: 200,
+    desc: '2023年到货的镇国重器。超远程对空，Ka-52 与巡飞弹的末日。',
+    unit: { hp: 300, dmg: 400, rof: 0.35, range: 9, dmgType: 'aa', targets: 'air' },
+  },
 
   // ── 支援卡 ────────────────────────────────────────────────
   starlink: {
@@ -91,6 +107,11 @@ export const CARDS: Record<string, CardDef> = {
     id: 'ammo_drop', name: '弹药补给', nameEn: 'Ammo Drop', kind: 'support', cost: 0,
     desc: '皮卡冒死送弹：立即获得 40 补给。',
     support: 'ammo',
+  },
+  medevac: {
+    id: 'medevac', name: '战地后送', nameEn: 'MEDEVAC', kind: 'support', cost: 55,
+    desc: '把伤员抢回来，把阵地修起来：全体单位立即回复 50% 生命。',
+    support: 'medevac',
   },
 
   // ── 工事/地形卡 ───────────────────────────────────────────
@@ -111,8 +132,9 @@ export const CARDS: Record<string, CardDef> = {
   },
 };
 
+/** 2022 年 2 月开战时手里有的东西：西方援助的便携反坦克 + 苏系火炮 + TB2 */
 export const STARTER_DECK = [
-  'rifle_squad', 'javelin', 'nlaw', 'stinger', 'mortar', 'fpv_strike', 'ammo_drop', 'dragon_teeth',
+  'rifle_squad', 'javelin', 'nlaw', 'stinger', 'mortar', 'tb2_strike', 'ammo_drop', 'dragon_teeth',
 ];
 
 export const STARTER_UNLOCKED = [...STARTER_DECK];

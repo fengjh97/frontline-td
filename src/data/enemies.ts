@@ -40,4 +40,14 @@ export const ENEMIES: Record<string, EnemyDef> = {
     flying: true,
     attack: { dmg: 25, rof: 1, range: 3 },
   },
+  wagner: {
+    id: 'wagner', name: '雇佣兵突击组', nameEn: 'Assault Mercenaries',
+    hp: 130, speed: 1.0, armor: 'none', bounty: 11, hqDmg: 6, scale: 0.75,
+    attack: { dmg: 20, rof: 1.2, range: 1.2 },
+  },
+  efpv: {
+    id: 'efpv', name: '敌方 FPV', nameEn: 'Hostile FPV',
+    hp: 45, speed: 2.2, armor: 'air', bounty: 5, hqDmg: 4, scale: 0.55,
+    flying: true, drone: true, huntsTowers: true,
+  },
 };
