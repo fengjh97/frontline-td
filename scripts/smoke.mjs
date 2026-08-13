@@ -31,10 +31,10 @@ const drag = async (x1, y1, x2, y2) => {
 };
 
 await page.goto(url);
-await page.waitForTimeout(2500);
+await page.waitForTimeout(4000);
 await page.screenshot({ path: shots + '01_menu.png' });
 
-await page.mouse.click(360, 400);          // level 1
+await page.mouse.click(360, 320);          // level 1
 await page.waitForTimeout(1000);
 await page.mouse.click(360, 770);          // 部署阶段
 await page.waitForTimeout(600);

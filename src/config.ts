@@ -25,4 +25,6 @@ export const COLORS = {
   supply: 0xe8c161,
 };
 
-export const FONT = 'system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif';
+export const FONT = '"Saira Condensed", system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif';
+/** 军用模板字：拉丁/数字走 Black Ops One，中文回落到系统黑体 */
+export const FONT_STENCIL = '"Black Ops One", "PingFang SC", "Microsoft YaHei", sans-serif';

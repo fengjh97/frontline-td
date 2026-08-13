@@ -10,7 +10,7 @@ await page.evaluate(() => localStorage.setItem('frontline-td-profile-v1', JSON.s
   deck: ['rifle_squad','javelin','nlaw','stinger','mortar','gepard','bradley','ew_station'],
 })));
 await page.reload();
-for (const [name, y] of [['l3', 700], ['l4', 850]]) {
+for (const [name, y] of [['l3', 636], ['l4', 794]]) {
   await page.waitForTimeout(2000);
   await page.mouse.click(360, y);
   await page.waitForTimeout(1000);

@@ -15,8 +15,8 @@ page.on('pageerror', (e) => errors.push(String(e)));
 await page.goto(url);
 await page.evaluate(() => localStorage.clear());
 await page.reload();
-await page.waitForTimeout(2200);
-await page.mouse.click(360, 400);   // level 1
+await page.waitForTimeout(3500);
+await page.mouse.click(360, 320);   // level 1
 await page.waitForTimeout(1000);
 await page.mouse.click(360, 770);   // 部署阶段
 await page.waitForTimeout(600);
@@ -32,7 +32,7 @@ await page.waitForTimeout(1200);
 await page.screenshot({ path: shots + '11_menu_after.png' });
 
 // level 2 should now be clickable
-await page.mouse.click(360, 550);
+await page.mouse.click(360, 478);
 await page.waitForTimeout(1200);
 const inBattle = await page.evaluate(() => !!globalThis.__battle);
 console.log('level2 enterable:', inBattle);
@@ -41,11 +41,11 @@ await page.screenshot({ path: shots + '12_l2_brief.png' });
 // back out via reload, open deck builder
 await page.goto(url);
 await page.waitForTimeout(2000);
-await page.mouse.click(360, 1150);  // 部署卡组
+await page.mouse.click(360, 1142);  // 部署卡组
 await page.waitForTimeout(900);
 await page.screenshot({ path: shots + '13_deck.png' });
 // toggle first card off then on
-await page.mouse.click(154, 220);
+await page.mouse.click(152, 300);
 await page.waitForTimeout(300);
 const deckAfter = await page.evaluate(() => JSON.parse(localStorage.getItem('frontline-td-profile-v1')).deck.length);
 console.log('deck after toggle:', deckAfter);

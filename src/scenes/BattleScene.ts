@@ -1,8 +1,9 @@
 import Phaser from 'phaser';
 import {
-  GAME_W, GAME_H, CELL, FIELD_H, COLORS, FONT,
+  GAME_W, GAME_H, CELL, FIELD_H, COLORS, FONT, FONT_STENCIL,
   HAND_SIZE, SUPPLY_REGEN, SUPPLY_MAX, BREAK_SECONDS,
 } from '../config';
+import { hazardStripes, cornerBrackets, stencilPanel, stencilButton, stamp, INK } from '../ui/theme';
 import { CardDef, EnemyDef, TowerDef, DMG_MATRIX, DmgType } from '../types';
 import { CARDS } from '../data/cards';
 import { ENEMIES } from '../data/enemies';
@@ -150,23 +151,44 @@ export class BattleScene extends Phaser.Scene {
 
   // ────────────────────────────────── HUD ──
   private buildHud(): void {
-    const bar = this.add.rectangle(GAME_W / 2, 34, GAME_W, 68, 0x10140c, 0.82).setDepth(1000);
-    bar.setStrokeStyle(1, 0x2a2f20);
+    const bar = this.add.graphics().setDepth(1000);
+    bar.fillStyle(0x10140c, 0.88);
+    bar.fillRect(0, 0, GAME_W, 68);
+    hazardStripes(bar, 0, 66, GAME_W, 7, 0.85);
     const hqBar = this.add.graphics().setDepth(1001);
-    const hqText = this.add.text(24, 20, '', { fontFamily: FONT, fontSize: '20px', color: COLORS.text }).setDepth(1002);
-    const supplyText = this.add.text(280, 20, '', { fontFamily: FONT, fontSize: '22px', color: '#e8c161', fontStyle: 'bold' }).setDepth(1002);
-    const waveText = this.add.text(450, 20, '', { fontFamily: FONT, fontSize: '20px', color: COLORS.text }).setDepth(1002);
-    const speedBtn = this.add.rectangle(GAME_W - 60, 34, 92, 48, 0x2a331f, 1).setDepth(1001)
-      .setStrokeStyle(2, 0x55603f).setInteractive({ useHandCursor: true });
-    const speedText = this.add.text(GAME_W - 60, 34, '▶ 1×', {
-      fontFamily: FONT, fontSize: '22px', color: COLORS.text,
+    const hqText = this.add.text(22, 8, '', {
+      fontFamily: FONT_STENCIL, fontSize: '26px', color: INK.stencil,
+    }).setDepth(1002);
+    this.add.text(22, 40, 'HQ 指挥部', {
+      fontFamily: FONT_STENCIL, fontSize: '11px', color: INK.stencilDim,
+    }).setDepth(1002).setLetterSpacing(2);
+    const supplyText = this.add.text(300, 8, '', {
+      fontFamily: FONT_STENCIL, fontSize: '26px', color: INK.amberTxt,
+    }).setDepth(1002);
+    this.add.text(300, 40, 'SUPPLY 补给', {
+      fontFamily: FONT_STENCIL, fontSize: '11px', color: INK.stencilDim,
+    }).setDepth(1002).setLetterSpacing(2);
+    const waveText = this.add.text(478, 8, '', {
+      fontFamily: FONT_STENCIL, fontSize: '26px', color: INK.stencil,
+    }).setDepth(1002);
+    this.add.text(478, 40, 'WAVE 波次', {
+      fontFamily: FONT_STENCIL, fontSize: '11px', color: INK.stencilDim,
+    }).setDepth(1002).setLetterSpacing(2);
+    const speedZone = this.add.graphics().setDepth(1001);
+    cornerBrackets(speedZone, GAME_W - 104, 10, 88, 44, 10, INK.amber, 2);
+    const speedHit = this.add.rectangle(GAME_W - 60, 32, 96, 52, 0xffffff, 0.001)
+      .setDepth(1003).setInteractive({ useHandCursor: true });
+    const speedText = this.add.text(GAME_W - 60, 32, '1×', {
+      fontFamily: FONT_STENCIL, fontSize: '24px', color: INK.stencil,
     }).setOrigin(0.5).setDepth(1002);
-    speedBtn.on('pointerdown', () => {
+    speedHit.on('pointerdown', () => {
       this.speedMul = this.speedMul === 1 ? 2 : 1;
-      speedText.setText(this.speedMul === 1 ? '▶ 1×' : '▶▶ 2×');
+      speedText.setText(this.speedMul === 1 ? '1×' : '2×');
+      speedText.setColor(this.speedMul === 1 ? INK.stencil : INK.amberTxt);
     });
-    const msg = this.add.text(GAME_W / 2, 120, '', {
-      fontFamily: FONT, fontSize: '26px', color: COLORS.text, stroke: '#10140c', strokeThickness: 6, align: 'center',
+    const msg = this.add.text(GAME_W / 2, 126, '', {
+      fontFamily: FONT, fontSize: '26px', color: INK.stencil, fontStyle: 'bold',
+      stroke: '#10140c', strokeThickness: 6, align: 'center',
     }).setOrigin(0.5).setDepth(1002);
     this.hud = { hqBar, hqText, supplyText, waveText, speedText, msg };
     this.refreshHud();
@@ -175,14 +197,17 @@ export class BattleScene extends Phaser.Scene {
   private refreshHud(): void {
     const { hqBar, hqText, supplyText, waveText } = this.hud;
     hqBar.clear();
-    hqBar.fillStyle(0x333a28, 1);
-    hqBar.fillRoundedRect(96, 40, 160, 14, 6);
+    // segmented HQ integrity blocks (ammo-crate style)
     const ratio = Math.max(0, this.hqHp / this.level.hqHp);
-    hqBar.fillStyle(ratio > 0.4 ? 0x7fb069 : 0xc0392b, 1);
-    if (ratio > 0) hqBar.fillRoundedRect(96, 40, 160 * ratio, 14, 6);
-    hqText.setText(`指挥部 ${Math.ceil(Math.max(0, this.hqHp))}`);
-    supplyText.setText(`补给 ${Math.floor(this.supply)}`);
-    waveText.setText(`波次 ${Math.max(0, this.waveIdx + 1)}/${this.level.waves.length}`);
+    const segs = 9;
+    for (let i = 0; i < segs; i++) {
+      const on = ratio > i / segs;
+      hqBar.fillStyle(on ? (ratio > 0.4 ? 0x7fb069 : 0xc0392b) : 0x2a2f20, 1);
+      hqBar.fillRect(102 + i * 18, 12, 14, 22);
+    }
+    hqText.setText(`${Math.ceil(Math.max(0, this.hqHp))}`);
+    supplyText.setText(`${Math.floor(this.supply)}`.padStart(3, '0'));
+    waveText.setText(`${Math.max(0, this.waveIdx + 1)}/${this.level.waves.length}`);
   }
 
   private toast(text: string, ms = 1800): void {
@@ -194,44 +219,48 @@ export class BattleScene extends Phaser.Scene {
   // ────────────────────────────────── briefing / phases ──
   private showBrief(): void {
     const c = this.add.container(0, 0).setDepth(1200);
-    const shade = this.add.rectangle(GAME_W / 2, GAME_H / 2, GAME_W, GAME_H, 0x000000, 0.6).setInteractive();
-    const panel = this.add.rectangle(GAME_W / 2, GAME_H / 2 - 60, 600, 460, 0x151a12, 0.97).setStrokeStyle(3, COLORS.accent);
-    const t1 = this.add.text(GAME_W / 2, GAME_H / 2 - 240, this.level.name, {
-      fontFamily: FONT, fontSize: '36px', color: COLORS.text, fontStyle: 'bold',
-    }).setOrigin(0.5);
-    const t2 = this.add.text(GAME_W / 2, GAME_H / 2 - 130, '【战场简报】', {
-      fontFamily: FONT, fontSize: '22px', color: '#d6b74a',
-    }).setOrigin(0.5);
-    const t3 = this.add.text(GAME_W / 2, GAME_H / 2 - 40, this.level.brief, {
-      fontFamily: FONT, fontSize: '22px', color: COLORS.text, align: 'left',
-      wordWrap: { width: 540 }, lineSpacing: 8,
-    }).setOrigin(0.5, 0.5);
-    const btn = this.add.rectangle(GAME_W / 2, GAME_H / 2 + 130, 280, 70, 0x3a4a2e, 1)
-      .setStrokeStyle(3, COLORS.accent).setInteractive({ useHandCursor: true });
-    const bt = this.add.text(GAME_W / 2, GAME_H / 2 + 130, '部署阶段', {
-      fontFamily: FONT, fontSize: '28px', color: COLORS.text, fontStyle: 'bold',
-    }).setOrigin(0.5);
-    c.add([shade, panel, t1, t2, t3, btn, bt]);
-    btn.on('pointerdown', () => {
+    const shade = this.add.rectangle(GAME_W / 2, GAME_H / 2, GAME_W, GAME_H, 0x050704, 0.72).setInteractive();
+    c.add(shade);
+    const panel = stencilPanel(this, 60, GAME_H / 2 - 300, GAME_W - 120, 500, { alpha: 0.97 });
+    c.add(panel);
+    const idx = LEVELS.indexOf(this.level) + 1;
+    c.add(this.add.text(92, GAME_H / 2 - 268, `OPERATION 0${idx} // 作战简报`, {
+      fontFamily: FONT_STENCIL, fontSize: '16px', color: INK.amberTxt,
+    }).setLetterSpacing(2));
+    c.add(this.add.text(92, GAME_H / 2 - 238, this.level.name.split(' · ')[1] ?? this.level.name, {
+      fontFamily: FONT, fontSize: '42px', color: INK.stencil, fontStyle: 'bold',
+    }));
+    const rule = this.add.graphics();
+    rule.lineStyle(1, INK.line, 1);
+    rule.lineBetween(92, GAME_H / 2 - 176, GAME_W - 92, GAME_H / 2 - 176);
+    c.add(rule);
+    c.add(this.add.text(92, GAME_H / 2 - 150, this.level.brief, {
+      fontFamily: FONT, fontSize: '23px', color: INK.stencil, align: 'left',
+      wordWrap: { width: GAME_W - 184, useAdvancedWrap: true }, lineSpacing: 10,
+    }));
+    c.add(stamp(this, GAME_W - 170, GAME_H / 2 - 250, '机密', { angle: 12, fontSize: 26 }));
+    const btn = stencilButton(this, GAME_W / 2, GAME_H / 2 + 140, 300, 72, '进入部署', () => {
       c.destroy();
       this.phase = 'prep';
       this.showStartButton();
       this.toast('部署阶段：布置防线，准备就绪后开战', 2600);
-    });
+    }, { fontSize: 28 });
+    c.add(btn);
+    c.setAlpha(0);
+    this.tweens.add({ targets: c, alpha: 1, duration: 280 });
   }
 
   private startBtn?: Phaser.GameObjects.Container;
 
   private showStartButton(): void {
     const c = this.add.container(0, 0).setDepth(1010);
-    const btn = this.add.rectangle(GAME_W - 110, FIELD_H - 50, 180, 64, 0x6e2f26, 0.95)
-      .setStrokeStyle(3, 0xd6b74a).setInteractive({ useHandCursor: true });
-    const bt = this.add.text(GAME_W - 110, FIELD_H - 50, this.waveIdx < 0 ? '开 战' : '下一波', {
-      fontFamily: FONT, fontSize: '28px', color: COLORS.text, fontStyle: 'bold',
-    }).setOrigin(0.5);
-    c.add([btn, bt]);
+    const btn = stencilButton(this, GAME_W - 110, FIELD_H - 52, 176, 64,
+      this.waveIdx < 0 ? '开 战' : '下一波',
+      () => { c.destroy(); this.startBtn = undefined; this.nextWave(); },
+      { danger: true, fontSize: 28 });
+    c.add(btn);
     this.tweens.add({ targets: c, scale: { from: 0.9, to: 1 }, duration: 300, ease: 'Back.Out' });
-    btn.on('pointerdown', () => { c.destroy(); this.startBtn = undefined; this.nextWave(); });
+    this.tweens.add({ targets: btn, alpha: { from: 1, to: 0.7 }, duration: 700, yoyo: true, repeat: -1 });
     this.startBtn = c;
   }
 
@@ -275,12 +304,20 @@ export class BattleScene extends Phaser.Scene {
       picks.push(bag.splice(i, 1)[0]);
     }
     const c = this.add.container(0, 0).setDepth(1200);
-    const shade = this.add.rectangle(GAME_W / 2, GAME_H / 2, GAME_W, GAME_H, 0x000000, 0.55).setInteractive();
-    const title = this.add.text(GAME_W / 2, 300, '战地补充 · 选一张加入本局牌库', {
-      fontFamily: FONT, fontSize: '30px', color: COLORS.text, fontStyle: 'bold',
-      stroke: '#10140c', strokeThickness: 6,
+    const shade = this.add.rectangle(GAME_W / 2, GAME_H / 2, GAME_W, GAME_H, 0x050704, 0.66).setInteractive();
+    c.add(shade);
+    const hg = this.add.graphics();
+    hg.lineStyle(2, INK.amber, 0.9);
+    hg.lineBetween(60, 262, GAME_W - 60, 262);
+    hazardStripes(hg, 60, 336, GAME_W - 120, 6, 0.7);
+    c.add(hg);
+    const eyebrow = this.add.text(GAME_W / 2, 282, 'FIELD RESUPPLY // 战地补充', {
+      fontFamily: FONT_STENCIL, fontSize: '18px', color: INK.amberTxt,
+    }).setOrigin(0.5).setLetterSpacing(3);
+    const title = this.add.text(GAME_W / 2, 316, '选一张加入本局牌库', {
+      fontFamily: FONT, fontSize: '26px', color: INK.stencil, fontStyle: 'bold',
     }).setOrigin(0.5);
-    c.add([shade, title]);
+    c.add([eyebrow, title]);
 
     picks.forEach((id, i) => {
       const view = makeCard(this, CARDS[id], 1.1);
@@ -299,13 +336,13 @@ export class BattleScene extends Phaser.Scene {
       });
       const info = this.add.text(GAME_W / 2 + (i - 1) * 190, 650, CARDS[id].desc, {
         fontFamily: FONT, fontSize: '15px', color: COLORS.textDim, align: 'center',
-        wordWrap: { width: 180 },
+        wordWrap: { width: 180, useAdvancedWrap: true },
       }).setOrigin(0.5, 0);
       c.add(info);
     });
 
-    const skip = this.add.text(GAME_W / 2, 780, '跳过 →', {
-      fontFamily: FONT, fontSize: '24px', color: COLORS.textDim,
+    const skip = this.add.text(GAME_W / 2, 780, '[ 跳过 ]', {
+      fontFamily: FONT_STENCIL, fontSize: '22px', color: INK.stencilDim,
     }).setOrigin(0.5).setInteractive({ useHandCursor: true });
     c.add(skip);
     skip.on('pointerdown', () => { c.destroy(); this.showStartButton(); });
@@ -318,8 +355,15 @@ export class BattleScene extends Phaser.Scene {
     this.discard = [];
     this.hand = new Array(HAND_SIZE).fill(null);
     this.handViews = new Array(HAND_SIZE).fill(null);
-    this.add.rectangle(GAME_W / 2, GAME_H - (GAME_H - FIELD_H) / 2, GAME_W, GAME_H - FIELD_H, 0x10140c, 1)
-      .setDepth(1050).setStrokeStyle(1, 0x2a2f20);
+    const panel = this.add.graphics().setDepth(1050);
+    panel.fillStyle(0x0e120a, 1);
+    panel.fillRect(0, FIELD_H, GAME_W, GAME_H - FIELD_H);
+    hazardStripes(panel, 0, FIELD_H, GAME_W, 7, 0.85);
+    panel.lineStyle(1, 0x2a2f20, 1);
+    panel.lineBetween(0, FIELD_H + 7, GAME_W, FIELD_H + 7);
+    this.add.text(12, GAME_H - 22, 'HAND // 手牌 · 拖入战场部署', {
+      fontFamily: FONT_STENCIL, fontSize: '11px', color: INK.stencilDim,
+    }).setDepth(1051).setLetterSpacing(2);
     this.fillHand();
   }
 
@@ -920,53 +964,50 @@ export class BattleScene extends Phaser.Scene {
     const profile = loadProfile();
     const newCards = clearLevel(profile, this.level.id, this.level.unlocksOnClear);
     const c = this.add.container(0, 0).setDepth(1300);
-    const shade = this.add.rectangle(GAME_W / 2, GAME_H / 2, GAME_W, GAME_H, 0x000000, 0.7).setInteractive();
-    const t1 = this.add.text(GAME_W / 2, 340, '防 线 守 住 了', {
-      fontFamily: FONT, fontSize: '58px', color: '#d6b74a', fontStyle: 'bold', stroke: '#10140c', strokeThickness: 10,
-    }).setOrigin(0.5);
-    const t2 = this.add.text(GAME_W / 2, 420, `${this.level.name} · 指挥部残余 ${Math.ceil(this.hqHp)}/${this.level.hqHp}`, {
-      fontFamily: FONT, fontSize: '24px', color: COLORS.text,
-    }).setOrigin(0.5);
-    c.add([shade, t1, t2]);
+    const shade = this.add.rectangle(GAME_W / 2, GAME_H / 2, GAME_W, GAME_H, 0x050704, 0.78).setInteractive();
+    c.add(shade);
+    const eyebrow = this.add.text(GAME_W / 2, 258, `OPERATION COMPLETE // HQ ${Math.ceil(this.hqHp)}/${this.level.hqHp}`, {
+      fontFamily: FONT_STENCIL, fontSize: '17px', color: INK.stencilDim,
+    }).setOrigin(0.5).setLetterSpacing(3);
+    c.add(eyebrow);
+    // 大红章砸下
+    const st = stamp(this, GAME_W / 2, 370, '防线守住', { color: INK.redTxt, angle: -7, slam: true, fontSize: 72 });
+    c.add(st);
     if (newCards.length) {
-      const t3 = this.add.text(GAME_W / 2, 490, '新装备解锁', {
-        fontFamily: FONT, fontSize: '26px', color: COLORS.textDim,
+      const t3 = this.add.text(GAME_W / 2, 496, '― 新装备解锁 ―', {
+        fontFamily: FONT, fontSize: '24px', color: INK.amberTxt, fontStyle: 'bold',
       }).setOrigin(0.5);
       c.add(t3);
       newCards.forEach((id, i) => {
         const v = makeCard(this, CARDS[id], 0.9);
         v.setPosition(GAME_W / 2 + (i - (newCards.length - 1) / 2) * 160, 640);
         c.add(v);
-        this.tweens.add({ targets: v, scale: { from: 0, to: 0.9 }, duration: 350, delay: 200 + i * 150, ease: 'Back.Out' });
+        this.tweens.add({ targets: v, scale: { from: 0, to: 0.9 }, duration: 350, delay: 500 + i * 150, ease: 'Back.Out' });
       });
     }
-    const btn = this.add.rectangle(GAME_W / 2, 820, 320, 80, 0x3a4a2e, 1).setStrokeStyle(3, COLORS.accent).setInteractive({ useHandCursor: true });
-    const bt = this.add.text(GAME_W / 2, 820, '返回战役地图', {
-      fontFamily: FONT, fontSize: '30px', color: COLORS.text, fontStyle: 'bold',
-    }).setOrigin(0.5);
-    c.add([btn, bt]);
-    btn.on('pointerdown', () => this.scene.start('Menu'));
+    const btn = stencilButton(this, GAME_W / 2, 828, 340, 80, '返回战役地图', () => this.scene.start('Menu'), { fontSize: 28 });
+    c.add(btn);
   }
 
   private defeat(): void {
     this.phase = 'end';
     const c = this.add.container(0, 0).setDepth(1300);
-    const shade = this.add.rectangle(GAME_W / 2, GAME_H / 2, GAME_W, GAME_H, 0x1a0808, 0.78).setInteractive();
-    const t1 = this.add.text(GAME_W / 2, 420, '防 线 失 守', {
-      fontFamily: FONT, fontSize: '58px', color: '#ff6b5a', fontStyle: 'bold', stroke: '#10140c', strokeThickness: 10,
-    }).setOrigin(0.5);
-    const t2 = this.add.text(GAME_W / 2, 500, '调整卡组与部署，再试一次。', {
-      fontFamily: FONT, fontSize: '24px', color: COLORS.text,
-    }).setOrigin(0.5);
-    const retry = this.add.rectangle(GAME_W / 2, 640, 320, 80, 0x6e2f26, 1).setStrokeStyle(3, 0xd6b74a).setInteractive({ useHandCursor: true });
-    const rt = this.add.text(GAME_W / 2, 640, '重新出击', {
-      fontFamily: FONT, fontSize: '30px', color: COLORS.text, fontStyle: 'bold',
-    }).setOrigin(0.5);
-    const back = this.add.text(GAME_W / 2, 730, '← 返回战役地图', {
-      fontFamily: FONT, fontSize: '24px', color: COLORS.textDim,
+    const shade = this.add.rectangle(GAME_W / 2, GAME_H / 2, GAME_W, GAME_H, 0x120606, 0.82).setInteractive();
+    c.add(shade);
+    c.add(this.add.text(GAME_W / 2, 320, 'OPERATION FAILED', {
+      fontFamily: FONT_STENCIL, fontSize: '18px', color: INK.stencilDim,
+    }).setOrigin(0.5).setLetterSpacing(4));
+    const st = stamp(this, GAME_W / 2, 430, '防线失守', { color: '#8a8578', angle: 6, slam: true, fontSize: 72 });
+    c.add(st);
+    c.add(this.add.text(GAME_W / 2, 540, '调整卡组与部署，再试一次。', {
+      fontFamily: FONT, fontSize: '24px', color: INK.stencil,
+    }).setOrigin(0.5));
+    const retry = stencilButton(this, GAME_W / 2, 668, 320, 80, '重新出击', () => this.scene.restart({ levelId: this.level.id }), { danger: true, fontSize: 30 });
+    c.add(retry);
+    const back = this.add.text(GAME_W / 2, 760, '[ 返回战役地图 ]', {
+      fontFamily: FONT_STENCIL, fontSize: '20px', color: INK.stencilDim,
     }).setOrigin(0.5).setInteractive({ useHandCursor: true });
-    c.add([shade, t1, t2, retry, rt, back]);
-    retry.on('pointerdown', () => this.scene.restart({ levelId: this.level.id }));
+    c.add(back);
     back.on('pointerdown', () => this.scene.start('Menu'));
   }
 }
